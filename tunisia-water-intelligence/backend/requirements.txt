@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+torch
+pandas
+numpy
+scikit-learn
+requests
+httpx
+anthropic
+python-multipart
+python-dotenv

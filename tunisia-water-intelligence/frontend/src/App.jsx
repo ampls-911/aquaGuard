@@ -9,8 +9,9 @@ import {
 // ─────────────────────────────────────────────
 // API
 // ─────────────────────────────────────────────
-const PROXY_API  = '';
-const DIRECT_API = 'http://127.0.0.1:8000';
+// Empty string → Vite dev proxy handles relative paths locally.
+// Set VITE_API_URL at build time for production deployments.
+const API = import.meta.env.VITE_API_URL || '';
 
 // ─────────────────────────────────────────────
 // FALLBACK DATA (used when backend is offline)
@@ -282,6 +283,31 @@ function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange
       </div>
 
       <div style={{ display:'flex', alignItems:'center', gap:12, zIndex:1 }}>
+        {/* API status — left of date picker */}
+        {backendOnline === null && (
+          <div style={{ background:C.bgCard,border:`1px solid #f59e0b30`,borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
+            <div style={{ width:7,height:7,borderRadius:'50%',background:'#f59e0b',animation:'pulseDot 1s ease-in-out infinite' }} />
+            <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:'#f59e0b',letterSpacing:'1px' }}>CONNECTING…</span>
+          </div>
+        )}
+        {backendOnline === true && (
+          <div style={{ background:C.bgCard,border:`1px solid #22c55e30`,borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
+            <div style={{ width:7,height:7,borderRadius:'50%',background:C.normal,boxShadow:`0 0 8px ${C.normal}` }} />
+            <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:C.normal,letterSpacing:'1px' }}>API LIVE</span>
+          </div>
+        )}
+        {backendOnline === false && (
+          <div style={{ display:'flex',alignItems:'center',gap:8 }}>
+            <div style={{ background:C.bgCard,border:'1px solid #ef444430',borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
+              <div style={{ width:7,height:7,borderRadius:'50%',background:C.critical,boxShadow:`0 0 8px ${C.critical}` }} />
+              <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:C.critical,letterSpacing:'1px' }}>OFFLINE — {API || 'http://localhost:8000'}</span>
+            </div>
+            <button onClick={onRetry} style={{ background:'rgba(0,212,255,.1)',border:'1px solid rgba(0,212,255,.35)',borderRadius:6,padding:'5px 12px',color:C.accent,fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,letterSpacing:'1px',cursor:'pointer' }}>
+              ↺ RETRY
+            </button>
+          </div>
+        )}
+
         {/* Date picker */}
         <div style={{ display:'flex', alignItems:'center', gap:8, background:C.bgCard, border:`1px solid ${C.border}`, borderRadius:7, padding:'5px 12px' }}>
           <span style={{ fontFamily:"'Rajdhani',sans-serif", fontSize:10, letterSpacing:'1.5px', color:C.textMuted }}>INFERENCE DATE</span>
@@ -317,41 +343,6 @@ function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange
             </div>
           )}
         </button>
-
-        {backendOnline === null && (
-          <div style={{ background:C.bgCard,border:`1px solid #f59e0b30`,borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
-            <div style={{ width:7,height:7,borderRadius:'50%',background:'#f59e0b',animation:'pulseDot 1s ease-in-out infinite' }} />
-            <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:'#f59e0b',letterSpacing:'1px' }}>CONNECTING…</span>
-          </div>
-        )}
-        {backendOnline === true && (
-          <div style={{ background:C.bgCard,border:`1px solid #22c55e30`,borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
-            <div style={{ width:7,height:7,borderRadius:'50%',background:C.normal,boxShadow:`0 0 8px ${C.normal}` }} />
-            <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:C.normal,letterSpacing:'1px' }}>API LIVE</span>
-          </div>
-        )}
-        {backendOnline === false && (
-          <div style={{ display:'flex',alignItems:'center',gap:8 }}>
-            <div style={{ background:C.bgCard,border:'1px solid #ef444430',borderRadius:6,padding:'5px 12px',display:'flex',alignItems:'center',gap:7 }}>
-              <div style={{ width:7,height:7,borderRadius:'50%',background:C.critical,boxShadow:`0 0 8px ${C.critical}` }} />
-              <span style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,color:C.critical,letterSpacing:'1px' }}>OFFLINE — {DIRECT_API}</span>
-            </div>
-            <button onClick={onRetry} style={{ background:'rgba(0,212,255,.1)',border:'1px solid rgba(0,212,255,.35)',borderRadius:6,padding:'5px 12px',color:C.accent,fontFamily:"'Rajdhani',sans-serif",fontSize:11,fontWeight:600,letterSpacing:'1px',cursor:'pointer' }}>
-              ↺ RETRY
-            </button>
-          </div>
-        )}
-        <div style={{ background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:7,padding:'6px 14px',textAlign:'right' }}>
-          <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:12,fontWeight:600,letterSpacing:1,color:C.accent }}>WaterStressTransformer-v1</div>
-          <div style={{ fontSize:10,color:C.textMuted }}>Data: {actualInferenceDate || inferenceDate}</div>
-        </div>
-        <div style={{ background:C.bgCard,border:'1px solid rgba(34,197,94,.25)',borderRadius:7,padding:'6px 14px',display:'flex',alignItems:'center',gap:10 }}>
-          <div className="pulse-dot" style={{ width:9,height:9,borderRadius:'50%',background:C.normal,boxShadow:`0 0 10px ${C.normal}` }} />
-          <div>
-            <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:13,fontWeight:700,letterSpacing:'1.5px',color:C.normal }}>LIVE</div>
-            <div style={{ fontSize:10,color:C.textMuted }}>72.2% accuracy</div>
-          </div>
-        </div>
       </div>
     </header>
   );
@@ -1226,7 +1217,7 @@ function RightPanel({ selectedGov, predictions, onOpenWaterPlan, isPlanOpen }) {
 // ─────────────────────────────────────────────
 // BOTTOM BAR
 // ─────────────────────────────────────────────
-function BottomBar({ metrics }) {
+function BottomBar({ metrics, modelDate }) {
   if (!metrics) return (
     <footer style={{ height:38,background:C.bgDeep,borderTop:`1px solid ${C.border}`,flexShrink:0 }} />
   );
@@ -1235,6 +1226,7 @@ function BottomBar({ metrics }) {
     { label:'Critical Zones',  value:metrics.critical_count,     color:C.critical  },
     { label:'Avg Risk Score',  value:`${metrics.avg_risk_pct}%`, color:C.warning   },
     { label:'Highest',         value:`${metrics.highest_risk?.governorate} ${metrics.highest_risk?.risk?.toFixed(1)}%`, color:C.critical },
+    { label:'Model',           value:'WaterStressTransformer-v1', color:C.accent   },
     { label:'Powered by',      value:'ERA5 + NASA POWER + Claude AI', color:C.textMuted },
   ];
   return (
@@ -1358,17 +1350,7 @@ const fetchWithTimeout = (url, options = {}, ms = 30000) => {
   return fetch(url, { signal: ctrl.signal, ...options }).finally(() => clearTimeout(tid));
 };
 
-// GET — tries Vite proxy first, falls back to direct
-const apiFetch = async (path) => {
-  try {
-    const r = await fetchWithTimeout(`${PROXY_API}${path}`);
-    if (r.ok) { console.log(`[AquaGuard] proxy OK: ${path}`); return r; }
-    throw new Error(`proxy ${r.status}`);
-  } catch (e) {
-    console.warn(`[AquaGuard] proxy failed (${e.message}), trying direct…`);
-    return fetchWithTimeout(`${DIRECT_API}${path}`);
-  }
-};
+const apiFetch = (path) => fetchWithTimeout(`${API}${path}`);
 
 const todayStr = () => {
   const d = new Date();
@@ -1767,7 +1749,7 @@ export default function App() {
         )}
       </div>
 
-      <BottomBar metrics={displayMetrics} />
+      <BottomBar metrics={displayMetrics} modelDate={actualInferenceDate || inferenceDate} />
 
       {/* Water Plan full-screen modal */}
       {showWaterPlanModal && selectedGov && (

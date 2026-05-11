@@ -1,0 +1,61 @@
+steps:
+  # ── Build & push backend ──────────────────────────────────────────────────
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - build
+      - -t
+      - gcr.io/aqua-guard-496003/aquaguard-backend
+      - ./backend
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - push
+      - gcr.io/aqua-guard-496003/aquaguard-backend
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - aquaguard-backend
+      - --image=gcr.io/aqua-guard-496003/aquaguard-backend
+      - --platform=managed
+      - --region=europe-west1
+      - --allow-unauthenticated
+      - --memory=2Gi
+      - --timeout=300
+      - --set-env-vars=ANTHROPIC_API_KEY=$$ANTHROPIC_API_KEY,TELEGRAM_BOT_TOKEN=$$TELEGRAM_BOT_TOKEN,TELEGRAM_CHANNEL_ID=$$TELEGRAM_CHANNEL_ID
+
+  # ── Build & push frontend ─────────────────────────────────────────────────
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - build
+      - -t
+      - gcr.io/aqua-guard-496003/aquaguard-frontend
+      - --build-arg
+      - VITE_API_URL=$$VITE_API_URL
+      - ./frontend
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - push
+      - gcr.io/aqua-guard-496003/aquaguard-frontend
+
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - aquaguard-frontend
+      - --image=gcr.io/aqua-guard-496003/aquaguard-frontend
+      - --platform=managed
+      - --region=europe-west1
+      - --allow-unauthenticated
+      - --memory=512Mi
+
+images:
+  - gcr.io/aqua-guard-496003/aquaguard-backend
+  - gcr.io/aqua-guard-496003/aquaguard-frontend
+
+substitutions:
+  _REGION: europe-west1
