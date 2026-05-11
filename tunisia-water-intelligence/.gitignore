@@ -1,0 +1,49 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# AquaGuard — .gitignore
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.venv/
+venv/
+env/
+pip-wheel-metadata/
+*.log
+
+# ── ML artifacts (large model files) ─────────────────────────────────────────
+backend/artifacts/*.pt
+backend/artifacts/*.pth
+backend/artifacts/*.pkl
+backend/artifacts/*.joblib
+backend/artifacts/*.bin
+
+# ── Node / Frontend ───────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo

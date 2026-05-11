@@ -1,4 +1,7 @@
-from fastapi import FastAPI, HTTPException, Query
+from dotenv import load_dotenv
+load_dotenv()  # load .env before anything reads os.getenv()
+
+from fastapi import FastAPI, HTTPException, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -9,7 +12,7 @@ import os
 
 from .model import WaterStressTransformer
 from .inference import load_artifacts, prepare_features, predict_governorate
-from .scheduler import generate_schedule
+from .scheduler import generate_schedule, send_telegram_alert
 
 state = {}
 
@@ -184,13 +187,20 @@ def get_schedule(governorate: str, date: Optional[str] = Query(default=None)):
     )
     if not result:
         raise HTTPException(500, "Prediction failed — insufficient data for this date")
-    return generate_schedule(
+    schedule = generate_schedule(
         governorate     = governorate,
         drought_level   = result['drought_level'],
         drought_label   = result['drought_label'],
         spi_30d         = result['spi_30d'],
         risk_percentage = result['risk_percentage'],
     )
+    send_telegram_alert(
+        governorate   = governorate,
+        drought_label = result['drought_label'],
+        risk_pct      = result['risk_percentage'],
+        schedule      = schedule,
+    )
+    return schedule
 
 
 @app.get('/schedule')
@@ -233,4 +243,13 @@ def get_metrics(date: Optional[str] = Query(default=None)):
         'inference_date':     end_date,
         'data_range':         {'start': state['data_start'], 'end': state['data_end']},
         'last_updated':       datetime.now().isoformat(),
+    }
+
+
+@app.post('/alert/send')
+def send_alerts(payload: dict = Body(...)):
+    """Acknowledge an approved schedule. Telegram alerts are sent via /schedule/{governorate}."""
+    return {
+        'status':       'acknowledged',
+        'alerts_count': len(payload.get('alerts', [])),
     }

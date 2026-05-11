@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { jsPDF } from 'jspdf';
 import { MapContainer, TileLayer, GeoJSON } from 'react-leaflet';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -261,7 +262,7 @@ function AnimatedCounter({ target, duration = 1000 }) {
 // ─────────────────────────────────────────────
 // HEADER
 // ─────────────────────────────────────────────
-function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange, alertCount, onBellClick }) {
+function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange, alertCount, onBellClick, actualInferenceDate, onDownloadReport }) {
   return (
     <header style={{
       height: 64, background: 'linear-gradient(180deg,#0b1929,#080f1a)',
@@ -275,7 +276,7 @@ function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange
       <div style={{ display:'flex', alignItems:'center', gap:16, zIndex:1 }}>
         <div style={{ width:44,height:44,borderRadius:'50%',background:'radial-gradient(circle,rgba(0,212,255,.12),rgba(0,128,255,.05))',border:'1.5px solid rgba(0,212,255,.55)',boxShadow:'0 0 18px rgba(0,212,255,.18)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:22 }}>💧</div>
         <div>
-          <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:22,fontWeight:700,letterSpacing:3,color:C.accent,lineHeight:1.1,textShadow:'0 0 24px rgba(0,212,255,.4)' }}>WATER INTELLIGENCE</div>
+          <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:22,fontWeight:700,letterSpacing:3,color:C.accent,lineHeight:1.1,textShadow:'0 0 24px rgba(0,212,255,.4)' }}>AQUAGUARD</div>
           <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:11,letterSpacing:'1.8px',color:'#3a5068' }}>AI DROUGHT EARLY WARNING — TUNISIA</div>
         </div>
       </div>
@@ -293,6 +294,16 @@ function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange
             onChange={e => onDateChange(e.target.value)}
           />
         </div>
+
+        {/* Weekly report download */}
+        <button onClick={onDownloadReport} title="Download national weekly report"
+          style={{ background:C.bgCard, border:`1px solid ${C.border}`, borderRadius:7, padding:'7px 14px', cursor:'pointer', display:'flex', alignItems:'center', gap:7, transition:'all .18s' }}
+          onMouseEnter={e => { e.currentTarget.style.borderColor = C.accent; e.currentTarget.style.background = `${C.accent}12`; }}
+          onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.background = C.bgCard; }}
+        >
+          <span style={{ fontSize:15, lineHeight:1 }}>📄</span>
+          <span style={{ fontFamily:"'Rajdhani',sans-serif", fontSize:11, fontWeight:700, letterSpacing:'1.5px', color:C.textSub }}>WEEKLY REPORT</span>
+        </button>
 
         {/* Bell icon with alert badge */}
         <button onClick={onBellClick} title="Scheduled alerts" style={{ position:'relative', background:alertCount > 0 ? 'rgba(245,158,11,.1)' : C.bgCard, border:`1px solid ${alertCount > 0 ? 'rgba(245,158,11,.4)' : C.border}`, borderRadius:7, padding:'7px 13px', cursor:'pointer', fontSize:18, lineHeight:1, transition:'all .18s' }}
@@ -332,7 +343,7 @@ function Header({ backendOnline, onRetry, inferenceDate, onDateChange, dateRange
         )}
         <div style={{ background:C.bgCard,border:`1px solid ${C.border}`,borderRadius:7,padding:'6px 14px',textAlign:'right' }}>
           <div style={{ fontFamily:"'Rajdhani',sans-serif",fontSize:12,fontWeight:600,letterSpacing:1,color:C.accent }}>WaterStressTransformer-v1</div>
-          <div style={{ fontSize:10,color:C.textMuted }}>Inference: {inferenceDate}</div>
+          <div style={{ fontSize:10,color:C.textMuted }}>Data: {actualInferenceDate || inferenceDate}</div>
         </div>
         <div style={{ background:C.bgCard,border:'1px solid rgba(34,197,94,.25)',borderRadius:7,padding:'6px 14px',display:'flex',alignItems:'center',gap:10 }}>
           <div className="pulse-dot" style={{ width:9,height:9,borderRadius:'50%',background:C.normal,boxShadow:`0 0 10px ${C.normal}` }} />
@@ -571,6 +582,307 @@ function WaterPlanModal({ schedule, color, onClose, onApprove, inferenceDate }) 
     });
   };
 
+  const handleDownloadPDF = () => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const PW = 210, PH = 297, ml = 15, mr = 15;
+    const uw = PW - ml - mr; // 180mm
+    const gov       = schedule?.governorate || '';
+    const lvl       = schedule?.drought_level ?? 0;
+    const lvlLabel  = (schedule?.drought_label || 'Normal').toUpperCase();
+    const riskPct   = (schedule?.risk_percentage ?? 0).toFixed(1);
+    const spi       = schedule?.spi_30d ?? '—';
+    const pdfCuts   = cleanCuts().filter(c => c.duration_hours > 0);
+    const reasonTxt = reasoning || schedule?.summary || 'No analysis available.';
+
+    // Level colour (print-safe, on white)
+    const LC = [[22,163,74],[202,138,4],[234,88,12],[220,38,38]][lvl] || [22,163,74];
+
+    // ── helpers ──────────────────────────────────────────────────
+    const sectionBar = (y, title, subtitle = '') => {
+      doc.setFillColor(15, 28, 50);
+      doc.rect(ml, y, uw, 9, 'F');
+      doc.setFillColor(...LC);
+      doc.rect(ml, y, 3, 9, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(210, 225, 240);
+      doc.text(title, ml + 7, y + 6);
+      if (subtitle) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(100, 130, 160);
+        doc.text(subtitle, PW - mr, y + 6, { align: 'right' });
+      }
+      return y + 9;
+    };
+
+    // ── HEADER BAND ──────────────────────────────────────────────
+    // cyan top strip
+    doc.setFillColor(0, 212, 255);
+    doc.rect(0, 0, PW, 1.8, 'F');
+    // dark navy body
+    doc.setFillColor(8, 18, 34);
+    doc.rect(0, 1.8, PW, 38, 'F');
+
+    // Left brand
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(22);
+    doc.setTextColor(0, 212, 255);
+    doc.text('AQUAGUARD', ml, 18);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text('AI DROUGHT EARLY WARNING — TUNISIA', ml, 24.5);
+    doc.text('SONEDE · Direction Générale des Ressources en Eau', ml, 30);
+
+    // Right doc info
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(190, 215, 235);
+    doc.text('WATER MANAGEMENT PLAN', PW - mr, 18, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text(new Date().toLocaleDateString('en-GB', { day:'2-digit', month:'long', year:'numeric' }), PW - mr, 24.5, { align: 'right' });
+    doc.text(`Inference date: ${inferenceDate}`, PW - mr, 30, { align: 'right' });
+
+    // Level-coloured strip at bottom of header
+    doc.setFillColor(...LC);
+    doc.rect(0, 39.8, PW, 2.5, 'F');
+
+    // ── GOVERNORATE IDENTITY ROW ─────────────────────────────────
+    // Light gray band
+    doc.setFillColor(245, 248, 252);
+    doc.rect(0, 42.3, PW, 26, 'F');
+
+    // Gov name
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(27);
+    doc.setTextColor(12, 26, 46);
+    doc.text(gov.toUpperCase(), ml, 58);
+
+    // Drought badge (pill)
+    doc.setFillColor(...LC);
+    doc.roundedRect(ml, 62, 48, 7, 1.8, 1.8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(`${lvlLabel} DROUGHT`, ml + 24, 66.6, { align: 'center' });
+
+    // Risk + SPI inline
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(...LC);
+    doc.text(`${riskPct}%`, ml + 54, 66.7);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(110, 130, 155);
+    doc.text('risk score', ml + 68, 66.7);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(50, 75, 110);
+    doc.text(`SPI: ${spi}`, PW - mr, 66.7, { align: 'right' });
+
+    // ── METRIC CARDS ─────────────────────────────────────────────
+    let y = 72;
+    const cards = [
+      { label: 'DROUGHT LEVEL', val: `Level ${lvl}`, sub: lvlLabel,            color: LC },
+      { label: 'RISK SCORE',    val: `${riskPct}%`, sub: 'composite index',    color: LC },
+      { label: 'SPI (30-DAY)', val: String(spi),    sub: 'precip. anomaly',    color: [50, 90, 155] },
+      { label: 'CUT EVENTS',   val: `${pdfCuts.length}`, sub: 'this week',     color: [50, 90, 155] },
+    ];
+    const cw = uw / 4 - 1;
+    cards.forEach((card, i) => {
+      const cx = ml + i * (cw + 1.3);
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(card.color[0], card.color[1], card.color[2]);
+      doc.setLineWidth(0.35);
+      doc.rect(cx, y, cw, 19, 'FD');
+      // top accent strip
+      doc.setFillColor(...card.color);
+      doc.rect(cx, y, cw, 2, 'F');
+      // label
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6);
+      doc.setTextColor(130, 148, 170);
+      doc.text(card.label, cx + cw / 2, y + 7.5, { align: 'center' });
+      // value
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(card.color[0], card.color[1], card.color[2]);
+      doc.text(card.val, cx + cw / 2, y + 14.5, { align: 'center' });
+      // sub
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.5);
+      doc.setTextColor(155, 170, 185);
+      doc.text(card.sub, cx + cw / 2, y + 18, { align: 'center' });
+    });
+    y += 25;
+
+    // ── SCHEDULE TABLE ───────────────────────────────────────────
+    y = sectionBar(y, 'WEEKLY WATER CUT SCHEDULE', `${pdfCuts.length} event${pdfCuts.length !== 1 ? 's' : ''} active`);
+
+    const cols = [
+      { label: 'DAY OF WEEK',    w: 30 },
+      { label: 'TIME WINDOW',    w: 38 },
+      { label: 'AFFECTED ZONE',  w: 75 },
+      { label: 'DURATION',       w: 37 },
+    ];
+    const rh = 8.5;
+
+    // Column headers
+    doc.setFillColor(228, 234, 244);
+    doc.setDrawColor(185, 198, 215);
+    doc.setLineWidth(0.25);
+    doc.rect(ml, y, uw, rh, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(55, 80, 115);
+    let cx = ml;
+    cols.forEach((col, i) => {
+      doc.text(col.label, cx + 3.5, y + 5.8);
+      if (i < cols.length - 1) {
+        doc.setDrawColor(185, 198, 215);
+        doc.line(cx + col.w, y, cx + col.w, y + rh);
+      }
+      cx += col.w;
+    });
+    y += rh;
+
+    // Data rows
+    if (pdfCuts.length === 0) {
+      doc.setFillColor(252, 253, 255);
+      doc.setDrawColor(210, 220, 232);
+      doc.rect(ml, y, uw, rh, 'FD');
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.setTextColor(160, 175, 195);
+      doc.text('No active water cuts scheduled for this period.', ml + uw / 2, y + 5.8, { align: 'center' });
+      y += rh;
+    } else {
+      pdfCuts.forEach((cut, i) => {
+        const rowBg = i % 2 === 0 ? [255, 255, 255] : [247, 250, 254];
+        doc.setFillColor(...rowBg);
+        doc.setDrawColor(210, 220, 232);
+        doc.setLineWidth(0.2);
+        doc.rect(ml, y, uw, rh, 'FD');
+        cx = ml;
+        cols.forEach((col, j) => {
+          if (j === 0) {
+            // dot + bold day name
+            doc.setFillColor(...LC);
+            doc.circle(cx + 4.5, y + rh / 2, 1.8, 'F');
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(15, 30, 55);
+            doc.text(cut.day, cx + 8.5, y + 5.8);
+          } else if (j === 3) {
+            // duration highlighted in level colour
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(8.5);
+            doc.setTextColor(...LC);
+            doc.text(`${cut.duration_hours}h`, cx + 3.5, y + 5.8);
+          } else {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(35, 55, 85);
+            doc.text(String(j === 1 ? cut.time : cut.zone), cx + 3.5, y + 5.8, { maxWidth: col.w - 6 });
+          }
+          if (j < cols.length - 1) {
+            doc.setDrawColor(210, 220, 232);
+            doc.line(cx + col.w, y, cx + col.w, y + rh);
+          }
+          cx += col.w;
+        });
+        y += rh;
+      });
+    }
+    y += 8;
+
+    // ── AI ANALYSIS ───────────────────────────────────────────────
+    y = sectionBar(y, 'AI ANALYSIS & REASONING', 'WaterStressTransformer-v1');
+    const rLines = doc.splitTextToSize(reasonTxt, uw - 10);
+    const rH = Math.max(rLines.length * 5.2, 14) + 7;
+    doc.setFillColor(250, 252, 255);
+    doc.setDrawColor(205, 215, 230);
+    doc.setLineWidth(0.25);
+    doc.rect(ml, y, uw, rH, 'FD');
+    // left accent
+    doc.setFillColor(...LC);
+    doc.rect(ml, y, 3, rH, 'F');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 45, 75);
+    doc.text(rLines, ml + 8, y + 6);
+    y += rH + 8;
+
+    // ── IMPACT SUMMARY (two side-by-side cards) ───────────────────
+    const hw = uw / 2 - 3;
+    // Agri header + body
+    let impY = y;
+    impY = sectionBar(impY, 'AGRICULTURAL IMPACT', '');
+    doc.setFillColor(250, 252, 255);
+    doc.setDrawColor(205, 215, 230);
+    doc.rect(ml, impY, hw, 15, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(20);
+    doc.setTextColor(...LC);
+    doc.text(agReduction || '—', ml + 5, impY + 11);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(130, 150, 175);
+    doc.text('water reduction from baseline', ml + 5, impY + 14);
+
+    // Residential header + body (right column, same rows)
+    const rx = ml + hw + 6;
+    const ry0 = y;
+    // draw header at same y as agri header
+    doc.setFillColor(15, 28, 50);
+    doc.rect(rx, ry0, hw, 9, 'F');
+    doc.setFillColor(0, 212, 255);
+    doc.rect(rx, ry0, 3, 9, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(210, 225, 240);
+    doc.text('RESIDENTIAL IMPACT', rx + 7, ry0 + 6);
+    const ry1 = ry0 + 9;
+    doc.setFillColor(250, 252, 255);
+    doc.setDrawColor(205, 215, 230);
+    doc.rect(rx, ry1, hw, 15, 'FD');
+    const impLines = doc.splitTextToSize(resImpact || '—', hw - 10);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(25, 45, 75);
+    doc.text(impLines, rx + 5, ry1 + 6.5);
+
+    // ── FOOTER ────────────────────────────────────────────────────
+    const fy = PH - 16;
+    doc.setFillColor(8, 18, 34);
+    doc.rect(0, fy, PW, 16, 'F');
+    doc.setFillColor(0, 212, 255);
+    doc.rect(0, fy, PW, 1, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(0, 212, 255);
+    doc.text('Generated by AquaGuard — Tunisia Water Intelligence System', ml, fy + 7);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text(`Model: WaterStressTransformer-v1  ·  Accuracy: 72.2%  ·  ${new Date().toISOString().slice(0,10)}`, ml, fy + 12.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 135, 170);
+    doc.text('SONEDE', PW - mr, fy + 7, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text("Société Nationale d'Exploitation et de Distribution des Eaux", PW - mr, fy + 12.5, { align: 'right' });
+
+    doc.save(`AquaGuard_${gov || 'Plan'}_WaterPlan.pdf`);
+  };
+
   const inputStyle = { background: C.bgDeep, border: `1px solid ${C.border}`, borderRadius: 5, color: C.text, padding: '5px 8px', width: '100%', boxSizing: 'border-box', fontSize: 12 };
 
   return (
@@ -588,6 +900,13 @@ function WaterPlanModal({ schedule, color, onClose, onApprove, inferenceDate }) 
           </div>
         </div>
         <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <button onClick={handleDownloadPDF}
+            style={{ background:'rgba(34,197,94,.1)', border:'1px solid rgba(34,197,94,.4)', borderRadius:7, padding:'9px 18px', color:'#22c55e', fontFamily:"'Rajdhani',sans-serif", fontSize:13, fontWeight:700, letterSpacing:'1.5px', cursor:'pointer', transition:'all .18s' }}
+            onMouseEnter={e => { e.currentTarget.style.background = 'rgba(34,197,94,.22)'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = 'rgba(34,197,94,.1)'; }}
+          >
+            ↓ DOWNLOAD PDF
+          </button>
           <button onClick={handleApprove}
             style={{ background:`${C.accent}22`, border:`1px solid ${C.accent}`, borderRadius:7, padding:'9px 22px', color:C.accent, fontFamily:"'Rajdhani',sans-serif", fontSize:13, fontWeight:700, letterSpacing:'2px', cursor:'pointer', transition:'all .18s' }}
             onMouseEnter={e => { e.currentTarget.style.background = `${C.accent}40`; }}
@@ -934,6 +1253,50 @@ function BottomBar({ metrics }) {
 }
 
 // ─────────────────────────────────────────────
+// MAP HELPERS (module-level — no stale closure risk)
+// ─────────────────────────────────────────────
+function resolveFeature(lk, feature) {
+  const raw = getFeatureName(feature);
+  return lk[raw] || lk[NAME_MAP[raw]] || lk[raw.toLowerCase()] || lk[NAME_MAP[raw.toLowerCase()]] || null;
+}
+
+function featureStyle(d, isSel) {
+  const color = d ? getRiskColor(d.drought_level) : '#243447';
+  return {
+    fillColor:   color,
+    fillOpacity: isSel ? .72 : .42,
+    color:       isSel ? '#00d4ff' : (d ? `${color}90` : '#1e3550'),
+    weight:      isSel ? 2.5 : .9,
+    opacity:     1,
+  };
+}
+
+function tooltipHTML(d) {
+  const color = getRiskColor(d.drought_level);
+  return `
+    <div style="padding:13px 15px;min-width:185px;font-family:'Rajdhani',sans-serif;">
+      <div style="font-size:18px;font-weight:700;color:#fff;letter-spacing:1.5px;margin-bottom:7px;">${d.governorate.toUpperCase()}</div>
+      <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;">
+        <div style="width:9px;height:9px;border-radius:50%;background:${color};box-shadow:0 0 7px ${color};"></div>
+        <span style="color:${color};font-weight:600;font-size:13px;">${d.drought_label} Drought</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;">
+        <div style="background:#0a1928;border-radius:5px;padding:6px 9px;">
+          <div style="font-size:9px;color:#475569;margin-bottom:2px;">RISK</div>
+          <div style="font-size:16px;font-weight:700;color:${color};">${d.risk_percentage.toFixed(1)}%</div>
+        </div>
+        <div style="background:#0a1928;border-radius:5px;padding:6px 9px;">
+          <div style="font-size:9px;color:#475569;margin-bottom:2px;">SPI 30d</div>
+          <div style="font-size:16px;font-weight:700;color:#ef4444;">${d.spi_30d}</div>
+        </div>
+      </div>
+      <div style="font-size:10px;color:#475569;border-top:1px solid #1e3550;padding-top:7px;line-height:1.45;">
+        ${d.recommended_action.length>70?d.recommended_action.slice(0,70)+'…':d.recommended_action}
+      </div>
+    </div>`;
+}
+
+// ─────────────────────────────────────────────
 // MAP GEOJSON LAYER
 // ─────────────────────────────────────────────
 function TunisiaLayer({ geoData, predictions, onSelect, selected }) {
@@ -943,50 +1306,42 @@ function TunisiaLayer({ geoData, predictions, onSelect, selected }) {
     return m;
   }, [predictions]);
 
-  const resolve = useCallback((feature) => {
-    const raw = getFeatureName(feature);
-    return lookup[raw] || lookup[NAME_MAP[raw]] || lookup[raw.toLowerCase()] || lookup[NAME_MAP[raw.toLowerCase()]] || null;
-  }, [lookup]);
+  // Mutable refs — event handlers always read current values, never stale closures
+  const lookupRef   = useRef(lookup);
+  const selectedRef = useRef(selected);
+  const onSelectRef = useRef(onSelect);
+  lookupRef.current   = lookup;
+  selectedRef.current = selected;
+  onSelectRef.current = onSelect;
 
-  const styleFor = useCallback((feature) => {
-    const d = resolve(feature);
-    const color = d ? getRiskColor(d.drought_level) : '#243447';
-    const isSel = d && selected?.governorate === d.governorate;
-    return { fillColor:color, fillOpacity:isSel?.72:.42, color:isSel?'#00d4ff':(d?`${color}90`:'#1e3550'), weight:isSel?2.5:.9, opacity:1 };
-  }, [resolve, selected]);
+  // styleFor changes ref when lookup/selected changes → react-leaflet re-applies style to map
+  // But the function body only reads from refs, so any captured version computes correctly
+  const styleFor = useCallback(
+    (feature) => {
+      const d = resolveFeature(lookupRef.current, feature);
+      return featureStyle(d, d && selectedRef.current?.governorate === d.governorate);
+    },
+    [lookup, selected], // trigger react-leaflet setStyle when data changes
+  );
 
+  // onEachFeature bound once by Leaflet — reads everything through refs, zero stale data
   const onEachFeature = useCallback((feature, layer) => {
-    const d = resolve(feature);
-    if (d) {
-      const color = getRiskColor(d.drought_level);
-      layer.bindTooltip(`
-        <div style="padding:13px 15px;min-width:185px;font-family:'Rajdhani',sans-serif;">
-          <div style="font-size:18px;font-weight:700;color:#fff;letter-spacing:1.5px;margin-bottom:7px;">${d.governorate.toUpperCase()}</div>
-          <div style="display:flex;align-items:center;gap:7px;margin-bottom:8px;">
-            <div style="width:9px;height:9px;border-radius:50%;background:${color};box-shadow:0 0 7px ${color};"></div>
-            <span style="color:${color};font-weight:600;font-size:13px;">${d.drought_label} Drought</span>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:9px;">
-            <div style="background:#0a1928;border-radius:5px;padding:6px 9px;">
-              <div style="font-size:9px;color:#475569;margin-bottom:2px;">RISK</div>
-              <div style="font-size:16px;font-weight:700;color:${color};">${d.risk_percentage.toFixed(1)}%</div>
-            </div>
-            <div style="background:#0a1928;border-radius:5px;padding:6px 9px;">
-              <div style="font-size:9px;color:#475569;margin-bottom:2px;">SPI 30d</div>
-              <div style="font-size:16px;font-weight:700;color:#ef4444;">${d.spi_30d}</div>
-            </div>
-          </div>
-          <div style="font-size:10px;color:#475569;border-top:1px solid #1e3550;padding-top:7px;line-height:1.45;">
-            ${d.recommended_action.length>70?d.recommended_action.slice(0,70)+'…':d.recommended_action}
-          </div>
-        </div>`, { className:'gov-tt', sticky:true, direction:'top', offset:[0,-4] });
-    }
     layer.on({
-      mouseover(e) { e.target.setStyle({ fillOpacity:.78,weight:2,color:'#00d4ff' }); },
-      mouseout(e)  { e.target.setStyle(styleFor(feature)); },
-      click()      { if (d) onSelect(d); },
+      mouseover(e) {
+        e.target.setStyle({ fillOpacity:.78, weight:2, color:'#00d4ff' });
+        const d = resolveFeature(lookupRef.current, feature);
+        if (d) e.target.bindTooltip(tooltipHTML(d), { className:'gov-tt', sticky:true, direction:'top', offset:[0,-4] });
+      },
+      mouseout(e) {
+        const d = resolveFeature(lookupRef.current, feature);
+        e.target.setStyle(featureStyle(d, d && selectedRef.current?.governorate === d.governorate));
+      },
+      click() {
+        const d = resolveFeature(lookupRef.current, feature);
+        if (d) onSelectRef.current(d);
+      },
     });
-  }, [resolve, styleFor, onSelect]);
+  }, []); // no deps — all reads go through refs
 
   if (!geoData) return null;
   return (
@@ -997,24 +1352,28 @@ function TunisiaLayer({ geoData, predictions, onSelect, selected }) {
 // ─────────────────────────────────────────────
 // APP
 // ─────────────────────────────────────────────
-const fetchWithTimeout = (url, ms = 30000) => {
+const fetchWithTimeout = (url, options = {}, ms = 30000) => {
   const ctrl = new AbortController();
   const tid = setTimeout(() => ctrl.abort(), ms);
-  return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(tid));
+  return fetch(url, { signal: ctrl.signal, ...options }).finally(() => clearTimeout(tid));
 };
 
+// GET — tries Vite proxy first, falls back to direct
 const apiFetch = async (path) => {
   try {
     const r = await fetchWithTimeout(`${PROXY_API}${path}`);
-    if (r.ok) { console.log(`[WaterIntel] proxy OK: ${path}`); return r; }
+    if (r.ok) { console.log(`[AquaGuard] proxy OK: ${path}`); return r; }
     throw new Error(`proxy ${r.status}`);
   } catch (e) {
-    console.warn(`[WaterIntel] proxy failed (${e.message}), trying direct…`);
+    console.warn(`[AquaGuard] proxy failed (${e.message}), trying direct…`);
     return fetchWithTimeout(`${DIRECT_API}${path}`);
   }
 };
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 export default function App() {
   const [predictions,       setPredictions]       = useState(FALLBACK_DATA.predictions);
@@ -1026,8 +1385,9 @@ export default function App() {
   const [geoLoading,        setGeoLoading]        = useState(true);
   const [backendOnline,     setBackendOnline]     = useState(null);
   const [retryCount,        setRetryCount]        = useState(0);
-  const [inferenceDate,     setInferenceDate]     = useState(todayStr());
-  const [dateRange,         setDateRange]         = useState(null);
+  const [inferenceDate,       setInferenceDate]       = useState(todayStr());
+  const [actualInferenceDate, setActualInferenceDate] = useState(null);
+  const [dateRange,           setDateRange]           = useState(null);
   const [showWaterPlanModal, setShowWaterPlanModal] = useState(false);
   const [showAlertsPanel,   setShowAlertsPanel]   = useState(false);
   const [scheduledAlerts,   setScheduledAlerts]   = useState(() => {
@@ -1087,10 +1447,15 @@ export default function App() {
         const data = await res.json();
         console.log(`[WaterIntel] ✅ ${data.predictions?.length} predictions — inference: ${data.inference_date}`);
         if (!cancelled) {
-          setPredictions(data.predictions ?? FALLBACK_DATA.predictions);
+          const newPreds = data.predictions ?? FALLBACK_DATA.predictions;
+          setPredictions(newPreds);
           setBackendOnline(true);
           if (data.data_range) setDateRange(data.data_range);
-          if (data.inference_date) setInferenceDate(data.inference_date);
+          if (data.inference_date) setActualInferenceDate(data.inference_date);
+          // Sync selectedGov: if user clicked before API responded, update it with real data
+          setSelectedGov(prev =>
+            prev ? (newPreds.find(p => p.governorate === prev.governorate) ?? prev) : null
+          );
         }
       } catch (err) {
         console.error(`[WaterIntel] ❌ /predict failed: ${err.message}`);
@@ -1130,6 +1495,7 @@ export default function App() {
     setBackendOnline(null);
     setPredictions(FALLBACK_DATA.predictions);
     setMetrics(null);
+    setActualInferenceDate(null);
     setRetryCount(c => c + 1);
   }, []);
 
@@ -1171,6 +1537,177 @@ export default function App() {
     };
   }, [metrics, predictions]);
 
+  const handleDownloadWeeklyReport = useCallback(() => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const PW = 210, PH = 297, ml = 15, mr = 15, uw = PW - ml - mr;
+    const sorted = [...predictions].sort((a, b) => b.risk_percentage - a.risk_percentage);
+    const m = displayMetrics;
+    const lcMap = [[22,163,74],[202,138,4],[234,88,12],[220,38,38]];
+
+    // Header band
+    doc.setFillColor(0, 212, 255);
+    doc.rect(0, 0, PW, 1.8, 'F');
+    doc.setFillColor(8, 18, 34);
+    doc.rect(0, 1.8, PW, 38, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(22);
+    doc.setTextColor(0, 212, 255);
+    doc.text('AQUAGUARD', ml, 18);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text('AI DROUGHT EARLY WARNING — TUNISIA', ml, 24.5);
+    doc.text('SONEDE · Direction Générale des Ressources en Eau', ml, 30);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(190, 215, 235);
+    doc.text('NATIONAL WEEKLY DROUGHT REPORT', PW - mr, 18, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text(new Date().toLocaleDateString('en-GB', { day:'2-digit', month:'long', year:'numeric' }), PW - mr, 24.5, { align: 'right' });
+    doc.text(`Inference date: ${inferenceDate}`, PW - mr, 30, { align: 'right' });
+    doc.setFillColor(220, 38, 38);
+    doc.rect(0, 39.8, PW, 2.5, 'F');
+
+    let y = 48;
+
+    // Summary metric cards
+    if (m) {
+      const cards = [
+        { label: 'AT RISK',   val: `${m.regions_at_risk}/${m.total_governorates}`, color: [0, 212, 255]  },
+        { label: 'CRITICAL',  val: String(m.critical_count),   color: [220, 38,  38]  },
+        { label: 'WARNING',   val: String(m.warning_count),    color: [234, 88,  12]  },
+        { label: 'WATCH',     val: String(m.watch_count),      color: [202, 138,  4]  },
+        { label: 'AVG RISK',  val: `${m.avg_risk_pct}%`,       color: [0,  212, 255]  },
+      ];
+      const cw = uw / cards.length - 1;
+      cards.forEach((card, i) => {
+        const cx = ml + i * (cw + 1.25);
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(...card.color);
+        doc.setLineWidth(0.35);
+        doc.rect(cx, y, cw, 18, 'FD');
+        doc.setFillColor(...card.color);
+        doc.rect(cx, y, cw, 2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6);
+        doc.setTextColor(130, 148, 170);
+        doc.text(card.label, cx + cw / 2, y + 8, { align: 'center' });
+        doc.setFontSize(15);
+        doc.setTextColor(...card.color);
+        doc.text(card.val, cx + cw / 2, y + 15, { align: 'center' });
+      });
+      y += 24;
+    }
+
+    // Section bar
+    doc.setFillColor(15, 28, 50);
+    doc.rect(ml, y, uw, 9, 'F');
+    doc.setFillColor(0, 212, 255);
+    doc.rect(ml, y, 3, 9, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(210, 225, 240);
+    doc.text('GOVERNORATE DROUGHT STATUS — ALL REGIONS', ml + 7, y + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 130, 160);
+    doc.text(`${sorted.length} governorates · sorted by risk`, PW - mr, y + 6, { align: 'right' });
+    y += 9;
+
+    // Table column headers
+    const cols = [
+      { label: 'GOVERNORATE',        w: 40 },
+      { label: 'STATUS',             w: 26 },
+      { label: 'RISK',               w: 22 },
+      { label: 'SPI 30d',            w: 22 },
+      { label: 'RECOMMENDED ACTION', w: 70 },
+    ];
+    const rh = 8;
+    doc.setFillColor(228, 234, 244);
+    doc.setDrawColor(185, 198, 215);
+    doc.setLineWidth(0.25);
+    doc.rect(ml, y, uw, rh, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7);
+    doc.setTextColor(55, 80, 115);
+    let cx = ml;
+    cols.forEach((col, i) => {
+      doc.text(col.label, cx + 3, y + 5.5);
+      if (i < cols.length - 1) { doc.setDrawColor(185, 198, 215); doc.line(cx + col.w, y, cx + col.w, y + rh); }
+      cx += col.w;
+    });
+    y += rh;
+
+    // Data rows
+    sorted.forEach((p, i) => {
+      const lc = lcMap[p.drought_level] || lcMap[0];
+      doc.setFillColor(...(i % 2 === 0 ? [255, 255, 255] : [247, 250, 254]));
+      doc.setDrawColor(210, 220, 232);
+      doc.setLineWidth(0.2);
+      doc.rect(ml, y, uw, rh, 'FD');
+      cx = ml;
+
+      doc.setFillColor(...lc);
+      doc.circle(cx + 4, y + rh / 2, 1.5, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(15, 30, 55);
+      doc.text(p.governorate, cx + 8, y + 5.5);
+      cx += cols[0].w; doc.setDrawColor(210, 220, 232); doc.line(cx, y, cx, y + rh);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...lc);
+      doc.text(p.drought_label, cx + 3, y + 5.5);
+      cx += cols[1].w; doc.line(cx, y, cx, y + rh);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(...lc);
+      doc.text(`${p.risk_percentage.toFixed(1)}%`, cx + 3, y + 5.5);
+      cx += cols[2].w; doc.line(cx, y, cx, y + rh);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(50, 75, 110);
+      doc.text(String(p.spi_30d), cx + 3, y + 5.5);
+      cx += cols[3].w; doc.line(cx, y, cx, y + rh);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(60, 85, 120);
+      doc.text(p.recommended_action || '', cx + 3, y + 5.5, { maxWidth: cols[4].w - 5 });
+
+      y += rh;
+    });
+
+    // Footer
+    doc.setFillColor(8, 18, 34);
+    doc.rect(0, PH - 16, PW, 16, 'F');
+    doc.setFillColor(0, 212, 255);
+    doc.rect(0, PH - 16, PW, 1, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(0, 212, 255);
+    doc.text('Generated by AquaGuard — Tunisia Water Intelligence System', ml, PH - 9);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text(`Model: WaterStressTransformer-v1  ·  Accuracy: 72.2%  ·  ${new Date().toISOString().slice(0, 10)}`, ml, PH - 4.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 135, 170);
+    doc.text('SONEDE', PW - mr, PH - 9, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(60, 95, 130);
+    doc.text("Société Nationale d'Exploitation et de Distribution des Eaux", PW - mr, PH - 4.5, { align: 'right' });
+
+    doc.save(`AquaGuard_National_Report_${inferenceDate}.pdf`);
+  }, [predictions, displayMetrics, inferenceDate]);
+
   const pendingAlertCount = scheduledAlerts.filter(a => a.status === 'pending').length;
 
   return (
@@ -1184,6 +1721,8 @@ export default function App() {
         dateRange={dateRange}
         alertCount={pendingAlertCount}
         onBellClick={() => setShowAlertsPanel(v => !v)}
+        actualInferenceDate={actualInferenceDate}
+        onDownloadReport={handleDownloadWeeklyReport}
       />
 
       <div style={{ flex:1,display:'flex',overflow:'hidden',minHeight:0,position:'relative' }}>
@@ -1240,6 +1779,7 @@ export default function App() {
           inferenceDate={inferenceDate}
         />
       )}
+
     </div>
   );
 }

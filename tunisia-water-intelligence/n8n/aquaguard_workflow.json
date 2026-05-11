@@ -1,0 +1,118 @@
+{
+  "name": "AquaGuard — SMS Alert Dispatch",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "aquaguard",
+        "responseMode": "onReceived",
+        "responseData": "noData",
+        "options": {}
+      },
+      "id": "aq-node-01",
+      "name": "Receive Schedule",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "aquaguard-sms-dispatch"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─── Phone registry ───────────────────────────────────────────────────────\n// Replace the placeholder numbers with real citizen/authority contacts.\n// You can also replace this with an HTTP Request node to a database or CRM.\nconst PHONES = {\n  'Tunis':       ['+21620000001', '+21620000002'],\n  'Sfax':        ['+21620000003', '+21620000004'],\n  'Sousse':      ['+21620000005'],\n  'Kairouan':    ['+21620000006'],\n  'Bizerte':     ['+21620000007'],\n  'Gabes':       ['+21620000008'],\n  'Gafsa':       ['+21620000009'],\n  'Tozeur':      ['+21620000010'],\n  'Jendouba':    ['+21620000011'],\n  'Beja':        ['+21620000012'],\n  'Nabeul':      ['+21620000013'],\n  'Zaghouan':    ['+21620000014'],\n  'Siliana':     ['+21620000015'],\n  'Kasserine':   ['+21620000016'],\n  'Sidi Bouzid': ['+21620000017'],\n  'Medenine':    ['+21620000018'],\n  'Tataouine':   ['+21620000019'],\n  'Kebili':      ['+21620000020'],\n  'Mahdia':      ['+21620000021'],\n  'Monastir':    ['+21620000022'],\n};\n\n// ─── Build one item per (alert × phone) ───────────────────────────────────\nconst body      = $input.first().json.body;\nconst gov       = body.governorate;\nconst label     = body.drought_label;\nconst risk      = body.risk_percentage?.toFixed(1);\nconst phones    = PHONES[gov] || [];\nconst items     = [];\n\nfor (const alert of (body.alerts || [])) {\n  if (alert.status !== 'pending' || alert.duration_hours === 0) continue;\n\n  const cutDt   = new Date(alert.cutDate);\n  const dateStr = cutDt.toLocaleDateString('fr-TN', { weekday:'long', day:'numeric', month:'long' });\n  const timeStr = alert.time;\n\n  const message =\n    `[AquaGuard] ${gov} — Alerte ${label}\\n` +\n    `Coupure d'eau: ${dateStr} de ${timeStr}\\n` +\n    `Zone: ${alert.zone}\\n` +\n    `Risque: ${risk}%. Constituez des reserves d'eau.\\n` +\n    `— SONEDE / AquaGuard`;\n\n  for (const phone of phones) {\n    items.push({\n      json: {\n        to:          phone,\n        message,\n        alertDate:   alert.alertDate,\n        cutDate:     alert.cutDate,\n        day:         alert.day,\n        time:        timeStr,\n        zone:        alert.zone,\n        governorate: gov,\n      }\n    });\n  }\n}\n\nif (items.length === 0) {\n  return [{ json: { skipped: true, reason: 'no phones configured or no pending alerts' } }];\n}\n\nreturn items;"
+      },
+      "id": "aq-node-02",
+      "name": "Build SMS Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "aq-node-03",
+      "name": "Loop Over Alerts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "resumeTime": "={{ $json.alertDate }}"
+      },
+      "id": "aq-node-04",
+      "name": "Wait Until Alert Time",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [900, 220],
+      "webhookId": "aquaguard-wait-resume"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.twilio.com/2010-04-01/Accounts/{{$env[\"TWILIO_ACCOUNT_SID\"]}}/Messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "To",   "value": "={{ $json.to }}" },
+            { "name": "From", "value": "={{$env[\"TWILIO_FROM_NUMBER\"]}}" },
+            { "name": "Body", "value": "={{ $json.message }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aq-node-05",
+      "name": "Send SMS (Twilio)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 220],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "twilio-basic-auth",
+          "name": "Twilio Basic Auth"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receive Schedule": {
+      "main": [
+        [{ "node": "Build SMS Items", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build SMS Items": {
+      "main": [
+        [{ "node": "Loop Over Alerts", "type": "main", "index": 0 }]
+      ]
+    },
+    "Loop Over Alerts": {
+      "main": [
+        [{ "node": "Wait Until Alert Time", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Wait Until Alert Time": {
+      "main": [
+        [{ "node": "Send SMS (Twilio)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send SMS (Twilio)": {
+      "main": [
+        [{ "node": "Loop Over Alerts", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "tags": [{ "name": "AquaGuard" }, { "name": "SMS" }],
+  "triggerCount": 1
+}
