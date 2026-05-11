@@ -1,0 +1,4 @@
+Place these files here:
+  best_model.pt   — trained PyTorch checkpoint
+  scaler.pkl      — fitted sklearn StandardScaler
+  gov2id.json     — {"Tunis": 0, "Sfax": 1, ...} mapping

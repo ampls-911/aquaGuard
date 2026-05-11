@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+torch
+pandas
+numpy
+scikit-learn
+requests
+anthropic
+python-multipart
