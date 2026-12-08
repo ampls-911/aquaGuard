@@ -67,3 +67,4 @@ The frontend also works without the backend, using stored predictions (it then s
 
 - Garaali Mohamed Amine ([ampls-911](https://github.com/ampls-911))
 - [mayaralabidi](https://github.com/mayaralabidi)
+- [aya686](https://github.com/aya686)
